@@ -29,12 +29,13 @@ def main():
         rows = config.get('rows', 10)
         cols = config.get('cols', 10)
         mines = config.get('mines', 10)
+        time_limit = config.get('time_limit', 10)
     except Exception:
         # 기본 설정 사용
-        rows, cols, mines = 10, 10, 10
+        rows, cols, mines, time_limit = 10, 10, 10, 10
 
     # 게임 UI 생성 및 실행
-    MinesweeperUI(root, rows=rows, cols=cols, mines=mines)
+    MinesweeperUI(root, rows=rows, cols=cols, mines=mines, time_limit=time_limit)
     root.mainloop()
 
 

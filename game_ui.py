@@ -11,18 +11,21 @@ from file_manager import FileManager
 class MinesweeperUI:
     """지뢰찾기 게임의 UI를 관리하는 클래스"""
 
-    def __init__(self, root, rows=10, cols=10, mines=10):
+    def __init__(self, root, rows=10, cols=10, mines=10, time_limit=10):
         self.root = root
         self.rows = rows
         self.cols = cols
         self.mines = mines
-        self.game_board = GameBoard(rows, cols, mines)
+        self.time_limit = time_limit
+        self.game_board = GameBoard(rows, cols, mines, time_limit)
         self.file_manager = FileManager()
         self.buttons = []
+        self.timer_id = None  # 타이머 업데이트용 ID
 
         self.root.title("지뢰찾기 - Minesweeper")
         self._create_menu()
         self._create_game_ui()
+        self._start_timer_update()
 
     def _create_menu(self):
         """메뉴바를 생성합니다"""
@@ -89,6 +92,62 @@ class MinesweeperUI:
         )
         self.status_label.pack(side=tk.LEFT)
 
+        # 타이머 레이블 추가
+        self.timer_label = tk.Label(
+            self.status_frame,
+            text=f"⏱ 남은 시간: {self.time_limit}초",
+            font=('Arial', 12, 'bold'),
+            fg='red',
+            anchor=tk.E
+        )
+        self.timer_label.pack(side=tk.RIGHT, padx=10)
+
+    def _start_timer_update(self):
+        """타이머 UI 업데이트를 시작합니다"""
+        self._update_timer()
+
+    def _update_timer(self):
+        """타이머를 업데이트하고 표시합니다"""
+        if self.game_board.game_over_flag:
+            return
+
+        remaining = self.game_board.get_remaining_time()
+
+        # 타이머 색상 변경 (시간에 따라)
+        if remaining <= 3:
+            color = 'red'
+            self.timer_label.config(font=('Arial', 14, 'bold'))
+        elif remaining <= 5:
+            color = 'orange'
+        else:
+            color = 'green'
+
+        self.timer_label.config(
+            text=f"⏱ 남은 시간: {remaining:.1f}초",
+            fg=color
+        )
+
+        # 시간 초과 체크
+        if self.game_board.is_time_expired() and self.game_board.game_started:
+            self.game_board.timer_expired = True
+            self._game_over_time_expired()
+            return
+
+        # 100ms마다 업데이트
+        self.timer_id = self.root.after(100, self._update_timer)
+
+    def _game_over_time_expired(self):
+        """시간 초과로 게임 오버 처리"""
+        self.game_board.reveal_all()
+        self._update_ui()
+        messagebox.showwarning("시간 초과!", "⏱ 시간이 초과되었습니다!\n폭탄 제거에 실패했습니다.")
+
+    def _stop_timer(self):
+        """타이머를 중지합니다"""
+        if self.timer_id:
+            self.root.after_cancel(self.timer_id)
+            self.timer_id = None
+
     def _on_left_click(self, r, c):
         """왼쪽 클릭 이벤트 처리"""
         if self.game_board.game_over_flag:
@@ -150,17 +209,24 @@ class MinesweeperUI:
 
     def _game_over(self, won):
         """게임 종료 처리"""
+        self._stop_timer()  # 타이머 중지
         self.game_board.reveal_all()
         self._update_ui()
 
-        msg = "축하합니다! 승리하셨습니다!" if won else "지뢰를 밟았습니다. 패배!"
+        if won:
+            elapsed = self.game_board.get_elapsed_time()
+            msg = f"축하합니다! 승리하셨습니다!\n소요 시간: {elapsed:.1f}초"
+        else:
+            msg = "지뢰를 밟았습니다. 패배!"
         title = "승리!" if won else "패배!"
         messagebox.showinfo(title, msg)
 
     def new_game(self):
         """새 게임을 시작합니다"""
-        self.game_board = GameBoard(self.rows, self.cols, self.mines)
+        self._stop_timer()  # 기존 타이머 중지
+        self.game_board = GameBoard(self.rows, self.cols, self.mines, self.time_limit)
         self._update_ui()
+        self._start_timer_update()  # 타이머 재시작
 
     def save_game(self):
         """게임을 저장합니다"""
@@ -198,13 +264,16 @@ class MinesweeperUI:
             if selection:
                 filename = listbox.get(selection[0])
                 try:
+                    self._stop_timer()  # 기존 타이머 중지
                     state = self.file_manager.load_game(filename)
                     self.game_board.load_state(state)
                     self.rows = state['rows']
                     self.cols = state['cols']
                     self.mines = state['mines']
+                    self.time_limit = state.get('time_limit', 10)
                     self._create_game_ui()
                     self._update_ui()
+                    self._start_timer_update()  # 타이머 재시작
                     dialog.destroy()
                     messagebox.showinfo("불러오기 완료", "게임을 불러왔습니다.")
                 except Exception as e:
@@ -275,7 +344,7 @@ class MinesweeperUI:
         """게임 설정 다이얼로그를 표시합니다"""
         dialog = tk.Toplevel(self.root)
         dialog.title("게임 설정")
-        dialog.geometry("300x250")
+        dialog.geometry("300x300")
 
         tk.Label(dialog, text="게임 설정", font=('Arial', 12, 'bold')).pack(pady=10)
 
@@ -297,11 +366,17 @@ class MinesweeperUI:
         mines_entry.insert(0, str(self.mines))
         mines_entry.grid(row=2, column=1, padx=10, pady=5)
 
+        tk.Label(settings_frame, text="제한시간 (초):").grid(row=3, column=0, sticky=tk.W, padx=10, pady=5)
+        time_entry = tk.Entry(settings_frame, width=10)
+        time_entry.insert(0, str(self.time_limit))
+        time_entry.grid(row=3, column=1, padx=10, pady=5)
+
         def apply_settings():
             try:
                 rows = int(rows_entry.get())
                 cols = int(cols_entry.get())
                 mines = int(mines_entry.get())
+                time_limit = int(time_entry.get())
 
                 if rows < 5 or rows > 30 or cols < 5 or cols > 30:
                     messagebox.showerror("오류", "행과 열은 5~30 사이여야 합니다.")
@@ -311,17 +386,24 @@ class MinesweeperUI:
                     messagebox.showerror("오류", "지뢰 개수가 올바르지 않습니다.")
                     return
 
+                if time_limit < 5 or time_limit > 300:
+                    messagebox.showerror("오류", "제한시간은 5~300초 사이여야 합니다.")
+                    return
+
                 self.rows = rows
                 self.cols = cols
                 self.mines = mines
+                self.time_limit = time_limit
 
                 # 설정 저장
-                config = {'rows': rows, 'cols': cols, 'mines': mines}
+                config = {'rows': rows, 'cols': cols, 'mines': mines, 'time_limit': time_limit}
                 self.file_manager.save_config(config)
 
                 # 새 게임 시작
-                self.game_board = GameBoard(rows, cols, mines)
+                self._stop_timer()
+                self.game_board = GameBoard(rows, cols, mines, time_limit)
                 self._create_game_ui()
+                self._start_timer_update()
 
                 dialog.destroy()
                 messagebox.showinfo("설정 완료", "설정이 적용되었습니다.")
